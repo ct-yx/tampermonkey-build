@@ -2,9 +2,9 @@
 
 本文面向需要调试 userscript 真实页面行为的任务，当前默认目标是 Edge；同时覆盖 Chromium 系列浏览器与 chrome-devtools-mcp。命令以 2026-09-22 本机核对的 chrome-devtools-mcp 1.9.0 为基线；版本、参数和工具集合会变化，开始任务时仍要重新执行 --version 和 --help。Edge 的实际 MCP 注册名、连接参数和页面控制扩展以当前环境为准，不写死为某个本地配置名。
 
-## 1. DevTools MCP 与 userscript bridge 的职责边界
+## 1. DevTools MCP 与 Tampermonkey userscript bridge 的职责边界
 
-| 目标 | 自有 Userscript Bridge | 浏览器 DevTools MCP |
+| 目标 | 自有 Tampermonkey Userscript Bridge | 浏览器 DevTools MCP |
 | --- | --- | --- |
 | 读取、备份和写入 userscript | 负责 | 不负责 |
 | 检查脚本 metadata 和版本 | 读取脚本后负责 | 只能从页面侧观察结果 |
@@ -43,7 +43,7 @@ chrome-devtools CLI 通常会在第一次实际调用时启动后台服务；不
 - Edge 常见入口：`edge://inspect/#remote-debugging`。
 - 企业策略、浏览器版本和实际页面可能不同；如果浏览器显示安全确认或策略限制，必须由用户确认或管理员放行，代理不得绕过。
 
-如果任务要验证 userscript，用户还需要安装并启用目标 profile 中的 Tampermonkey；若要读取/写入已安装脚本，再按需使用自有 Userscript Bridge。扩展 ID 必须动态发现，不能把一个浏览器的安装状态推断为另一个浏览器已安装。
+如果任务要验证 userscript，用户还需要安装并启用目标 profile 中的 Tampermonkey；若要读取/写入已安装脚本，再按需使用自有 Tampermonkey Userscript Bridge。扩展 ID 必须动态发现，不能把一个浏览器的安装状态推断为另一个浏览器已安装。
 
 chrome-devtools-mcp 1.9.0 还提供可选的扩展工具，但必须显式启用并受连接模式限制：
 

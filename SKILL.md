@@ -16,7 +16,7 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 - **开发**：编辑本地源码、修复功能、做性能优化或兼容迁移。
 - **下载/导入**：保存和审查外部脚本，不把来源自动当成可信代码。
 - **发布**：从已验证的本地源码生成 userscript 发布文件；不默认产出扩展目录或扩展 ZIP。
-- **已安装脚本同步**：通过自有 Userscript Bridge 的 CLI（或其可选适配）读取、备份、差异比较，并在授权后更新 Tampermonkey 中的脚本。
+- **已安装脚本同步**：通过自有 Tampermonkey Userscript Bridge 的 CLI（或其可选适配）读取、备份、差异比较，并在授权后更新 Tampermonkey 中的脚本。
 - **可选 JS 逆向/运行时深度调试**：仅当普通 DevTools 证据不足、用户明确需要混淆代码定位、运行时断点、调用栈或单步调试时，按需使用 `js-reverse-mcp`；见 `references/js-reverse-mcp.md`。它不是默认初始化工具，也不替代常规 `chrome-devtools-mcp`。
 - **可选扩展迁移**：仅当用户明确要求迁移为 Edge/Chrome 扩展时，分析本地 `.user.js` 并按需生成 MV3 适配；见 `references/userscript-to-extension.md`。
 
@@ -36,7 +36,7 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 
 - 首次环境初始化按上节和 `references/mcp-workflow.md` 执行；初始化完成后，具体任务只按需调用已经准备好的工具。
 - 不要求每个任务都完整采集 DOM、Network、Console 和 Performance 基线。按问题选择最小证据；需要性能结论时才建立前后可比较的基线。
-- Edge + Tampermonkey 是 userscript 的真实运行和页面行为验证环境；用当前可用的页面操作方式完成必要交互，不把某个自动化扩展、DevTools MCP 或 Userscript Bridge 设为写代码的前置条件。
+- Edge + Tampermonkey 是 userscript 的真实运行和页面行为验证环境；用当前可用的页面操作方式完成必要交互，不把某个自动化扩展、DevTools MCP 或 Tampermonkey Userscript Bridge 设为写代码的前置条件。
 - Codex 内置浏览器仅在需要时用于 DOM、快照、截图、页面结构和可见布局观察；它不替代 Edge + Tampermonkey 实测。
 - Codex 内置浏览器加载扩展曾触发 Codex 主进程的 V8/Chromium 崩溃。在 Codex 官方修复前，扩展加载、扩展通信和 Tampermonkey 真实运行统一转到 Edge；修复后再重新评估是否恢复内置浏览器扩展流程。
 - 优先复用已有自有桥接 host，避免重复启动进程；桥接重启、目标 profile 改变或确实需要重新授权时再重连，并说明原因。连接问题不应阻塞不依赖桥接的本地开发。
@@ -44,13 +44,13 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 
 ## 首次环境初始化
 
-首次使用本技能，或换到尚未初始化的新环境时，按 `references/mcp-workflow.md` 检查当前任务需要的 Edge 页面控制扩展、Edge DevTools/CDP、Greasy Fork MCP 和自有 Userscript Bridge。官方 Tampermonkey MCP 与官方 Editors 不属于本技能的安装、注册或连接目标；不得自动安装、启用或索要其连接码。若本地已经有自有桥接 host，只验证并复用它；若没有，则继续本地文件和内置浏览器的 DOM/可见观察流程。MCP 文件和服务器配置仍放入 Codex 全局目录 `~/.codex/mcp/`，但只注册实际需要的可选服务。
+首次使用本技能，或换到尚未初始化的新环境时，按 `references/mcp-workflow.md` 检查当前任务需要的 Edge 页面控制扩展、Edge DevTools/CDP、Greasy Fork MCP 和自有 Tampermonkey Userscript Bridge。官方 Tampermonkey MCP 与官方 Editors 不属于本技能的安装、注册或连接目标；不得自动安装、启用或索要其连接码。若本地已经有自有桥接 host，只验证并复用它；若没有，则继续本地文件和内置浏览器的 DOM/可见观察流程。MCP 文件和服务器配置仍放入 Codex 全局目录 `~/.codex/mcp/`，但只注册实际需要的可选服务。
 
 初始化开始时必须先向用户标出浏览器侧前置条件，并区分“需要用户完成”和“代理可以验证”：
 
 - 需要代理自动操作 Edge 页面时，复用当前可用的页面控制工具；没有时可用浏览器 UI 完成实测，不要求为 userscript 开发安装特定扩展。只有需要 Edge DevTools MCP/CDP 深层证据时，才需要用户解锁 CDT/CDP 权限。
 - 用户需要在 Edge 实际运行 userscript 的 profile 中安装并启用 Tampermonkey。Codex 内置浏览器不自动继承 Edge 的扩展；它只用于 DOM/截图/可见结果观察，不能替代 Edge 运行验证。
-- 只有任务需要读取、备份或写入已安装脚本时，才需要启用自有 Userscript Bridge；它由自有浏览器扩展和本地 host/CLI 组成，不依赖官方 Editors 或连接码。安装形态和扩展 ID 以运行时为准，不能写死。
+- 只有任务需要读取、备份或写入已安装脚本时，才需要启用自有 Tampermonkey Userscript Bridge；它由自有浏览器扩展和本地 host/CLI 组成，不依赖官方 Editors 或连接码。安装时优先从 Edge Add-ons 商店搜索并安装“Tampermonkey Userscript Bridge”；商店版本暂不可用时，才使用本 skill 内置的开发 ZIP。安装形态和扩展 ID 以运行时为准，不能写死。
 - DevTools MCP 本身是本地工具，不等于浏览器扩展；它只能在用户已允许 CDP/远程调试后连接 Edge。代理不得静默绕过安全策略、替用户批准扩展安装或修改浏览器 profile。
 
 缺少 Edge 前置条件时，先记录缺项和可用降级路径，再继续不依赖它们的本地静态检查以及内置浏览器 DOM/可见观察；不能把“已注册 MCP”或“已打开 F12”写成“CDP 已授权”。
@@ -59,7 +59,7 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 
 如果需要访问 Tampermonkey 或自有 bridge 的扩展页，先从目标 Edge 的标签页/扩展清单动态解析 `chrome-extension://<id>/` 中的 `<id>`，只在本次运行上下文中使用；禁止把扩展 ID 写死进技能、脚本或永久配置。Codex 内置浏览器不作为扩展页或扩展安装入口。若 Edge 扩展页被 URL policy 拒绝，不绕过策略，改用已存在的桥接或本地验证路径。
 
-自有 Userscript Bridge 按 `references/mcp-workflow.md` 的“单实例 host”规则执行：优先复用已经运行的 host，CLI 直接读取其状态文件和本地令牌；不得为每个任务、刷新或文件迭代重新启动 host。自有 bridge 的 MCP 适配只是可选入口，不能启动第二个 host；没有 bridge 时直接降级到本地文件、Edge 手动/DevTools 验证和内置浏览器 DOM 观察。
+自有 Tampermonkey Userscript Bridge 按 `references/mcp-workflow.md` 的“单实例 host”规则执行：优先复用已经运行的 host，CLI 直接读取其状态文件和本地令牌；不得为每个任务、刷新或文件迭代重新启动 host。自有 bridge 的 MCP 适配只是可选入口，不能启动第二个 host；没有 bridge 时直接降级到本地文件、Edge 手动/DevTools 验证和内置浏览器 DOM 观察。
 
 ## 按风险选择验证深度
 
@@ -108,7 +108,7 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 - **Codex 内置浏览器**：按需提供 DOM、快照、截图和用户可见布局观察；不代表真实 Edge 的 userscript 运行结果。
 - **Edge DevTools MCP/真实 DevTools**：按需获取页面 Console、Network、Performance、Memory 等深层证据。具体能力以当前安装版本和运行时帮助为准。
 - **可选 `js-reverse-mcp`**：按需获取加载脚本检索、源码保存、文本/XHR 断点、暂停作用域、调用栈、单步和 WebSocket 证据；它与 `chrome-devtools-mcp` 能力有重叠但不是完整替代，不能默认同时控制同一页面。
-- **自有 Userscript Bridge（扩展 + 本地 host/CLI）**：已安装 userscript 的读取、备份和授权写入；不替代页面调试。
+- **自有 Tampermonkey Userscript Bridge（扩展 + 本地 host/CLI）**：已安装 userscript 的读取、备份和授权写入；不替代页面调试。
 - **Greasy Fork MCP/网页检索**：公开脚本和资料发现；第三方代码仍需审查来源、许可证和行为。
 
 这些工具的权限和状态不互相共享。一个工具不可用时，继续完成不依赖它的部分，并在结果中标明缺失证据，不必为了使用完整工具链而停工。
@@ -141,7 +141,7 @@ description: "专门开发、调试、测试和发布浏览器 userscript；仅�
 - 性能、CDN 和预加载：`references/performance-and-network.md`
 - Bug、回归和发布前检查：`references/bug-fix-and-regression.md`
 - 桥接、工具选择和授权：`references/mcp-workflow.md`
-- 自有 Userscript Bridge：`references/editors-native-bridge.md`
+- 自有 Tampermonkey Userscript Bridge：`references/editors-native-bridge.md`
 - userscript 迁移为扩展：`references/userscript-to-extension.md`
 - 开发、下载/导入与 userscript 发布：`references/development-and-distribution.md`
 - 跨浏览器差异：`references/compatibility-matrix.md`

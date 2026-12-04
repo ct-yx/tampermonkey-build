@@ -11,7 +11,7 @@
 5. 在 Network 中确认请求 URL、优先级、状态、重定向、缓存、响应时间和失败节点。
 6. 用 Performance/Performance Insights 录制用户实际操作，检查长任务、布局抖动、重复请求和 CLS。
 
-Edge 的真实回归不能依赖用户每轮输入连接码或打开编辑器。已有自有 Userscript Bridge 就复用，bridge 不可用就继续本地文件、Edge 手动/DevTools 验证和内置浏览器 DOM 观察；只有需要确认已安装脚本内容或执行已授权同步时，才调用自有 bridge CLI。
+Edge 的真实回归不能依赖用户每轮输入连接码或打开编辑器。已有自有 Tampermonkey Userscript Bridge 就复用，bridge 不可用就继续本地文件、Edge 手动/DevTools 验证和内置浏览器 DOM 观察；只有需要确认已安装脚本内容或执行已授权同步时，才调用自有 bridge CLI。
 
 ## Chrome/Edge
 
@@ -31,7 +31,7 @@ Chromium DevTools MCP 可用于列页面、取 snapshot、evaluate、读取 cons
 | JS 断点、条件断点、单步 | 不默认提供 | 不直接支持 | 支持 |
 | HAR、Coverage、Layers | 不默认提供 | 不提供完整直接接口 | 支持 |
 | Service Worker Application 面板 | 不默认提供 | 仅部分页面/脚本能力 | 支持 |
-| userscript 读取/写入 | 不负责 | 不负责 | 自有 Userscript Bridge CLI |
+| userscript 读取/写入 | 不负责 | 不负责 | 自有 Tampermonkey Userscript Bridge CLI |
 
 Codex 内置浏览器适合观察“页面结构、用户看到了什么、布局是否稳定”；真实 userscript、扩展、CDN、Console 或网络证据必须切换到 Edge。它不自动继承 Edge 的 Tampermonkey、登录态、扩展、缓存和 F12 状态。详细的上下文选择、临时注入和记录模板见 [browser-runtime.md](browser-runtime.md)。
 

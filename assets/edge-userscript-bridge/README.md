@@ -1,9 +1,11 @@
-# Edge Userscript Bridge 资产
+# Edge Tampermonkey Userscript Bridge 资产
 
 这里同时保留两份交付物：
 
-- `userscript-bridge-edge.zip`：当前构建好的 Chromium MV3 扩展包，可在 Edge 的“加载已解压的扩展”流程中使用其解压目录，或作为归档保存。
+- `tampermonkey-userscript-bridge-edge.zip`：当前构建好的 Chromium MV3 扩展包，可在 Edge 的“加载已解压的扩展”流程中使用其解压目录，或作为归档保存。
 - `source/`：自有桥接扩展与 Native Messaging CLI 的完整源代码。
+
+源代码包含 `source/tests/test_bridge_protocol.py`，用于验证 Native Messaging 分块、响应重组、patch 回读和连接中断错误。当前包使用 Bridge protocol v2，约 1 MB 以上的 userscript 会自动分块传输。
 
 这里只内置 Tampermonkey userscript bridge；Edge 页面控制/GPT 扩展和 Edge DevTools MCP 属于用户的浏览器环境，不打包进本 skill。
 
@@ -16,7 +18,7 @@ Edge 页面控制扩展
         ↓
 Edge + Tampermonkey
         ↓
-自有 Userscript Bridge 扩展
+自有 Tampermonkey Userscript Bridge 扩展
         ↓ Native Messaging
 tm_bridge.py / CLI / 可选 MCP 转发
 ```
@@ -24,6 +26,8 @@ tm_bridge.py / CLI / 可选 MCP 转发
 Codex 内置浏览器暂不加载这个扩展。此前在内置浏览器加载 MV3 扩展会触发 Codex 宿主的 Chromium/V8 崩溃；内置浏览器仍可用于 DOM、快照、截图和页面布局观察，真实扩展与 Tampermonkey 联调在 Edge 完成。
 
 ## 构建与安装
+
+安装自有 bridge 时，优先在 Edge Add-ons 商店搜索并安装 **Tampermonkey Userscript Bridge**。商店安装可以接收后续版本更新；本目录中的 ZIP 用于商店版本不可用时的开发和故障排查。
 
 从 `source/` 构建源码：
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native Messaging host, CLI and MCP proxy for Tampermonkey Editors.
+"""Native Messaging host, CLI and MCP proxy for Tampermonkey Userscript Bridge.
 
 The browser extension starts this process through Native Messaging. The
 process then exposes a token-protected loopback HTTP endpoint. The endpoint is
@@ -10,6 +10,10 @@ and Tampermonkey's existing permission checks.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
+import http.client
 import json
 import os
 import platform
@@ -29,9 +33,16 @@ from urllib import request as urllib_request
 
 
 HOST_NAME = "com.ctyx.tampermonkey_bridge"
-PROTOCOL_VERSION = 1
-BRIDGE_VERSION = "0.1.0"
-MAX_NATIVE_MESSAGE_BYTES = 4 * 1024 * 1024
+PROTOCOL_VERSION = 2
+SUPPORTED_PROTOCOL_VERSIONS = {1, PROTOCOL_VERSION}
+BRIDGE_VERSION = "0.2.0"
+# Chromium's Native Messaging transport has a roughly 1 MiB single-message
+# limit. Keep ordinary messages well below that limit and use the chunk
+# protocol for larger JSON payloads.
+MAX_NATIVE_MESSAGE_BYTES = 1024 * 1024
+MAX_NATIVE_SINGLE_MESSAGE_BYTES = 768 * 1024
+MAX_NATIVE_CHUNK_BASE64_CHARS = 600 * 1024
+MAX_NATIVE_CHUNKS = 256
 MAX_HTTP_BODY_BYTES = 8 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 60
 EXTENSION_ACTIONS = {"list", "get", "patch", "put", "delete"}
@@ -70,6 +81,34 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
 def read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_exact(stream, length: int) -> bytes:
+    chunks: list[bytes] = []
+    remaining = length
+    while remaining:
+        chunk = stream.read(remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def encode_json_bytes(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def encode_chunk_payload(value: Any) -> str:
+    return base64.b64encode(encode_json_bytes(value)).decode("ascii")
+
+
+def decode_chunk_payload(value: str) -> Any:
+    try:
+        payload = base64.b64decode(value.encode("ascii"), validate=True)
+        return json.loads(payload.decode("utf-8"))
+    except (binascii.Error, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("invalid native bridge chunk payload") from exc
 
 
 class SingleInstance:
@@ -123,7 +162,7 @@ class SingleInstance:
 
 
 def read_native_message(stream) -> dict[str, Any] | None:
-    header = stream.buffer.read(4)
+    header = read_exact(stream.buffer, 4)
     if not header:
         return None
     if len(header) != 4:
@@ -131,14 +170,14 @@ def read_native_message(stream) -> dict[str, Any] | None:
     length = int.from_bytes(header, "little")
     if length <= 0 or length > MAX_NATIVE_MESSAGE_BYTES:
         raise RuntimeError(f"invalid native message length: {length}")
-    payload = stream.buffer.read(length)
+    payload = read_exact(stream.buffer, length)
     if len(payload) != length:
         raise RuntimeError("native message payload is truncated")
     return json.loads(payload.decode("utf-8"))
 
 
 def write_native_message(stream, message: dict[str, Any], lock: threading.Lock) -> None:
-    payload = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = encode_json_bytes(message)
     if len(payload) > MAX_NATIVE_MESSAGE_BYTES:
         raise RuntimeError("native message is too large")
     with lock:
@@ -153,22 +192,28 @@ class Bridge:
         self.stdout = stdout
         self.instance = instance
         self.write_lock = threading.Lock()
-        self.pending: dict[str, tuple[threading.Event, dict[str, Any] | None]] = {}
+        self.pending: dict[str, dict[str, Any]] = {}
         self.pending_lock = threading.Lock()
         self.closed = threading.Event()
         self.token = secrets.token_urlsafe(32)
         self.http_server: ThreadingHTTPServer | None = None
         self.http_thread: threading.Thread | None = None
         self.extension_id = ""
+        self.protocol_version = PROTOCOL_VERSION
+        self.chunked_messages_supported = False
         self.cleaned = False
 
     def start(self, hello: dict[str, Any]) -> None:
-        if hello.get("type") != "hello" or hello.get("protocol") != PROTOCOL_VERSION:
+        hello_protocol = hello.get("protocol")
+        if hello.get("type") != "hello" or hello_protocol not in SUPPORTED_PROTOCOL_VERSIONS:
             raise RuntimeError("unsupported native bridge handshake")
+        self.protocol_version = int(hello_protocol)
         extension_id = hello.get("extensionId")
         if not isinstance(extension_id, str) or not re.fullmatch(r"[a-p]{32}", extension_id):
             raise RuntimeError("invalid extension id in native bridge handshake")
         self.extension_id = extension_id
+        capabilities = hello.get("capabilities")
+        self.chunked_messages_supported = self.protocol_version >= 2 and isinstance(capabilities, dict) and capabilities.get("chunkedMessages") == 1
 
         handler = self.make_http_handler()
         self.http_server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -190,28 +235,64 @@ class Bridge:
         )
         write_native_message(
             self.stdout,
-            {"type": "ready", "protocol": PROTOCOL_VERSION, "bridgeVersion": BRIDGE_VERSION},
+            {"type": "ready", "protocol": self.protocol_version, "bridgeVersion": BRIDGE_VERSION},
             self.write_lock,
         )
 
-    def send_request(self, request: dict[str, Any]) -> dict[str, Any]:
+    def _send_request_once(self, request: dict[str, Any]) -> dict[str, Any]:
         if self.closed.is_set():
             raise RuntimeError("native bridge is closed")
         request_id = uuid.uuid4().hex
         event = threading.Event()
         with self.pending_lock:
-            self.pending[request_id] = (event, None)
+            self.pending[request_id] = {"event": event, "response": None, "chunks": {}, "chunkCount": None}
+        request_payload = {
+            "method": "userscripts",
+            **request,
+            "messageId": request_id,
+        }
         payload = {
             "type": "request",
             "id": request_id,
-            "request": {"method": "userscripts", **request, "messageId": request_id},
+            "request": request_payload,
         }
         try:
-            write_native_message(self.stdout, payload, self.write_lock)
+            if len(encode_json_bytes(payload)) <= MAX_NATIVE_SINGLE_MESSAGE_BYTES:
+                write_native_message(self.stdout, payload, self.write_lock)
+            else:
+                if not self.chunked_messages_supported:
+                    raise RuntimeError(
+                        "connected Tampermonkey Userscript Bridge extension does not support large messages; "
+                        "reload the updated bridge extension"
+                    )
+                encoded = encode_chunk_payload(request_payload)
+                chunks = [
+                    encoded[offset : offset + MAX_NATIVE_CHUNK_BASE64_CHARS]
+                    for offset in range(0, len(encoded), MAX_NATIVE_CHUNK_BASE64_CHARS)
+                ]
+                if len(chunks) > MAX_NATIVE_CHUNKS:
+                    raise RuntimeError("userscript request is too large for the native bridge")
+                for index, chunk in enumerate(chunks):
+                    write_native_message(
+                        self.stdout,
+                        {
+                            "type": "request_chunk",
+                            "id": request_id,
+                            "chunkIndex": index,
+                            "chunkCount": len(chunks),
+                            "encoding": "base64-json",
+                            "chunk": chunk,
+                        },
+                        self.write_lock,
+                    )
             if not event.wait(REQUEST_TIMEOUT_SECONDS):
                 raise TimeoutError("Tampermonkey request timed out")
             with self.pending_lock:
-                result = self.pending[request_id][1]
+                pending = self.pending[request_id]
+                result = pending["response"]
+                error = pending.get("error")
+            if error:
+                raise RuntimeError(str(error))
             if result is None:
                 raise RuntimeError("Tampermonkey returned no response")
             return result
@@ -219,8 +300,33 @@ class Bridge:
             with self.pending_lock:
                 self.pending.pop(request_id, None)
 
+    def send_request(self, request: dict[str, Any]) -> dict[str, Any]:
+        result = self._send_request_once(request)
+        if request.get("action") != "patch" or "error" in result:
+            return result
+
+        path = request.get("path")
+        if not isinstance(path, str) or not path:
+            return result
+        verification = self._send_request_once({"action": "get", "path": path})
+        if "error" in verification:
+            raise RuntimeError(f"userscript patch completed but read-back verification failed: {verification['error']}")
+        last_modified = verification.get("lastModified")
+        value = verification.get("value")
+        if not isinstance(last_modified, (int, float)) or not isinstance(value, str):
+            raise RuntimeError("userscript patch completed but read-back metadata is incomplete")
+        return {
+            **result,
+            "updated": True,
+            "verified": True,
+            "path": path,
+            "lastModified": last_modified,
+            "sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
+        }
+
     def receive(self, message: dict[str, Any]) -> None:
-        if message.get("type") != "response":
+        message_type = message.get("type")
+        if message_type not in {"response", "response_chunk"}:
             return
         request_id = message.get("id")
         if not isinstance(request_id, str):
@@ -229,9 +335,41 @@ class Bridge:
             pending = self.pending.get(request_id)
             if pending is None:
                 return
-            event, _ = pending
-            self.pending[request_id] = (event, message.get("response"))
-            event.set()
+            if message_type == "response":
+                pending["response"] = message.get("response")
+                pending["event"].set()
+                return
+            chunk_index = message.get("chunkIndex")
+            chunk_count = message.get("chunkCount")
+            chunk = message.get("chunk")
+            if (
+                message.get("encoding") != "base64-json"
+                or not isinstance(chunk_index, int)
+                or not isinstance(chunk_count, int)
+                or not isinstance(chunk, str)
+                or chunk_count <= 0
+                or chunk_count > MAX_NATIVE_CHUNKS
+                or chunk_index < 0
+                or chunk_index >= chunk_count
+            ):
+                pending["error"] = "invalid native bridge response chunk"
+                pending["event"].set()
+                return
+            if pending["chunkCount"] is None:
+                pending["chunkCount"] = chunk_count
+            if pending["chunkCount"] != chunk_count:
+                pending["error"] = "native bridge response chunk count changed"
+                pending["event"].set()
+                return
+            pending["chunks"][chunk_index] = chunk
+            if len(pending["chunks"]) != chunk_count:
+                return
+            try:
+                encoded = "".join(pending["chunks"][index] for index in range(chunk_count))
+                pending["response"] = decode_chunk_payload(encoded)
+            except (KeyError, RuntimeError) as exc:
+                pending["error"] = str(exc)
+            pending["event"].set()
 
     def run(self, hello: dict[str, Any]) -> None:
         self.start(hello)
@@ -264,20 +402,27 @@ class Bridge:
         class Handler(BaseHTTPRequestHandler):
             server_version = "TampermonkeyBridge/" + BRIDGE_VERSION
 
+            def setup(self) -> None:
+                super().setup()
+                self.connection.settimeout(REQUEST_TIMEOUT_SECONDS)
+
             def log_message(self, format: str, *args: Any) -> None:
                 print("[tm-bridge] " + (format % args), file=sys.stderr)
 
             def send_json(self, status: int, value: Any, extra_headers: dict[str, str] | None = None) -> None:
                 payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Cache-Control", "no-store")
-                if extra_headers:
-                    for key, value in extra_headers.items():
-                        self.send_header(key, value)
-                self.end_headers()
-                self.wfile.write(payload)
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.send_header("Cache-Control", "no-store")
+                    if extra_headers:
+                        for key, value in extra_headers.items():
+                            self.send_header(key, value)
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError, TimeoutError) as exc:
+                    print(f"[tm-bridge] HTTP response connection closed: {exc}", file=sys.stderr)
 
             def authorized(self) -> bool:
                 expected = "Bearer " + bridge.token
@@ -320,7 +465,10 @@ class Bridge:
                     raise ValueError("invalid content length") from exc
                 if length <= 0 or length > MAX_HTTP_BODY_BYTES:
                     raise ValueError("invalid request body size")
-                return json.loads(self.rfile.read(length).decode("utf-8"))
+                body = read_exact(self.rfile, length)
+                if len(body) != length:
+                    raise ValueError("request body was truncated")
+                return json.loads(body.decode("utf-8"))
 
             def handle_api(self) -> None:
                 try:
@@ -458,6 +606,14 @@ def http_request(path: str, payload: dict[str, Any] | None = None) -> Any:
     except urllib_error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"bridge HTTP {exc.code}: {body}") from exc
+    except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, TimeoutError) as exc:
+        raise RuntimeError(
+            "bridge HTTP connection was interrupted before a response was received; "
+            "the native host or browser extension may have closed the request. "
+            "The operation was not automatically retried."
+        ) from exc
+    except urllib_error.URLError as exc:
+        raise RuntimeError(f"bridge HTTP request failed: {exc.reason}") from exc
 
 
 def print_json(value: Any) -> None:
@@ -486,8 +642,18 @@ def run_cli(args: argparse.Namespace) -> int:
             payload["value"] = Path(args.value).read_text(encoding="utf-8") if args.value_file else args.value
         if getattr(args, "last_modified", None) is not None:
             payload["lastModified"] = args.last_modified
-        print_json(http_request("/api/userscripts", payload))
-        return 0
+        try:
+            result = http_request("/api/userscripts", payload)
+            if isinstance(result, dict) and result.get("error"):
+                print_json(result)
+                return 1
+            if isinstance(result, dict) and args.command == "patch":
+                result.setdefault("ok", True)
+            print_json(result)
+            return 0
+        except (OSError, ValueError, KeyError, RuntimeError, urllib_error.URLError) as exc:
+            print_json({"ok": False, "error": str(exc)})
+            return 1
 
     if args.command == "mcp-stdio":
         for line in sys.stdin:
@@ -578,7 +744,7 @@ def install_host(args: argparse.Namespace) -> int:
 
     manifest = {
         "name": HOST_NAME,
-        "description": "Local Tampermonkey Editors bridge",
+        "description": "Local Tampermonkey Userscript Bridge",
         "path": str(launcher),
         "type": "stdio",
         "allowed_origins": [f"chrome-extension://{args.extension_id}/"],
@@ -608,7 +774,7 @@ def uninstall_host(args: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(description="Tampermonkey Editors native bridge CLI")
+    result = argparse.ArgumentParser(description="Tampermonkey Userscript Bridge native bridge CLI")
     subparsers = result.add_subparsers(dest="command", required=True)
     subparsers.add_parser("status")
     subparsers.add_parser("list")

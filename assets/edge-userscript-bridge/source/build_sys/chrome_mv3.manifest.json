@@ -9,7 +9,7 @@
             "24": "images/icon24.png",
             "32": "images/icon32.png"
         },
-        "default_title": "Tampermonkey Editors",
+        "default_title": "Tampermonkey Userscript Bridge",
         "default_popup": "popup.html"
     },
     "icons": {
@@ -19,10 +19,10 @@
         "48": "images/icon48.png",
         "128": "images/icon128.png"
     },
-    "name": "Tampermonkey Editors",
-    "short_name": "Tampermonkey Editors",
+    "name": "Tampermonkey Userscript Bridge",
+    "short_name": "TM Bridge",
     "version": "__short_version__.__bundle_version__",
-    "description": "Online editor support for Tampermonkey's userscripts",
+    "description": "Connect Tampermonkey userscripts to local editors and CLI tools through a Native Messaging bridge.",
     "default_locale": "en",
     "background": {
        "service_worker": "background.js"

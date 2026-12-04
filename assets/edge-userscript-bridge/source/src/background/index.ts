@@ -35,7 +35,7 @@ const setForbidden = async (forbidden: boolean) => {
                 128: 'images/icon128_forbidden.png',
             },
         });
-        action.setTitle({ title: 'Tampermonkey Editors - has no access to vscode.dev' });
+        action.setTitle({ title: 'Tampermonkey Userscript Bridge - has no access to vscode.dev' });
     } else {
         action.setIcon({
             path: {
@@ -46,7 +46,7 @@ const setForbidden = async (forbidden: boolean) => {
                 128: 'images/icon128.png',
             },
         });
-        action.setTitle({ title: 'Tampermonkey Editors' });
+        action.setTitle({ title: 'Tampermonkey Userscript Bridge' });
     }
     /* eslint-enable @typescript-eslint/naming-convention */
 };
@@ -313,7 +313,7 @@ const init = async () => {
         });
     }
 
-    console.log('Tampermonkey Editors initialization done');
+    console.log('Tampermonkey Userscript Bridge initialization done');
 };
 
 if (IS_EVENTPAGE) {

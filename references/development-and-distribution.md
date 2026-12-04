@@ -45,7 +45,7 @@ sha256
 
 ## 已安装脚本同步
 
-该范围才需要自有 Userscript Bridge：
+该范围才需要自有 Tampermonkey Userscript Bridge：
 
 ```text
 确认目标脚本

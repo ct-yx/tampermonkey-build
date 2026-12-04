@@ -8,19 +8,24 @@ import { ExtensionResponseMessage } from '../types/extension';
  * id, so no extension id is embedded here.
  */
 export const NATIVE_HOST_NAME = 'com.ctyx.tampermonkey_bridge';
+const NATIVE_PROTOCOL_VERSION = 2;
+const MAX_NATIVE_SINGLE_MESSAGE_BYTES = 768 * 1024;
+const MAX_NATIVE_CHUNK_BASE64_CHARS = 600 * 1024;
+const MAX_NATIVE_CHUNKS = 256;
 
 export type NativeBridgeState = 'unavailable' | 'connecting' | 'connected' | 'error';
 
 type NativeHello = {
     type: 'hello';
-    protocol: 1;
+    protocol: 2;
     extensionId: string;
     extensionVersion: string;
+    capabilities: { chunkedMessages: 1 };
 };
 
 type NativeReady = {
     type: 'ready';
-    protocol: 1;
+    protocol: 2;
     bridgeVersion: string;
 };
 
@@ -30,11 +35,20 @@ type NativeRequest = {
     request: ExternalRequest;
 };
 
-type NativeMessage = NativeReady | NativeRequest | { type: 'error'; message: string };
+type NativeRequestChunk = {
+    type: 'request_chunk';
+    id: string;
+    chunkIndex: number;
+    chunkCount: number;
+    encoding: 'base64-json';
+    chunk: string;
+};
+
+type NativeMessage = NativeReady | NativeRequest | NativeRequestChunk | { type: 'error'; message: string };
 
 type NativeRequestHandler = (
     request: ExternalRequest,
-    sendResponse: (response: ExtensionResponseMessage) => void
+    sendResponse: (response: ExtensionResponseMessage | Record<string, unknown>) => void
 ) => Promise<void>;
 
 const MAX_RECONNECT_ATTEMPTS = 3;
@@ -46,6 +60,7 @@ let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let reconnectAttempts = 0;
 let started = false;
 let requestHandler: NativeRequestHandler | undefined;
+const requestChunks = new Map<string, { count: number; chunks: Map<number, string> }>();
 
 const setState = (next: NativeBridgeState) => {
     if (state !== next) console.info(`Native bridge: ${state} -> ${next}`);
@@ -63,6 +78,66 @@ const scheduleReconnect = () => {
     }, delay);
 };
 
+const decodeBase64Json = <T>(encoded: string): T => {
+    const binary = atob(encoded);
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+};
+
+const encodeBase64Json = (value: unknown): string => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return btoa(binary);
+};
+
+const postNativeResponse = (id: string, response: ExtensionResponseMessage | Record<string, unknown>) => {
+    const serialized = JSON.stringify({ type: 'response', id, response });
+    if (new TextEncoder().encode(serialized).length <= MAX_NATIVE_SINGLE_MESSAGE_BYTES) {
+        port?.postMessage({ type: 'response', id, response });
+        return;
+    }
+
+    const encoded = encodeBase64Json(response);
+    const chunks: string[] = [];
+    for (let offset = 0; offset < encoded.length; offset += MAX_NATIVE_CHUNK_BASE64_CHARS) {
+        chunks.push(encoded.slice(offset, offset + MAX_NATIVE_CHUNK_BASE64_CHARS));
+    }
+    if (chunks.length > MAX_NATIVE_CHUNKS) {
+        throw new Error('Tampermonkey response is too large for the native bridge');
+    }
+    chunks.forEach((chunk, chunkIndex) => {
+        port?.postMessage({
+            type: 'response_chunk',
+            id,
+            chunkIndex,
+            chunkCount: chunks.length,
+            encoding: 'base64-json',
+            chunk
+        });
+    });
+};
+
+const dispatchRequest = (id: string, request: ExternalRequest) => {
+    if (!requestHandler) return;
+    void requestHandler(request, response => {
+        try {
+            postNativeResponse(id, response);
+        } catch (error) {
+            console.error('Native bridge response failed:', error);
+        }
+    }).catch(error => {
+        console.error('Native bridge request failed:', error);
+        try {
+            postNativeResponse(id, { error: { number: 500, message: String(error) } });
+        } catch (sendError) {
+            console.error('Native bridge error response failed:', sendError);
+        }
+    });
+};
+
 const handleMessage = (message: NativeMessage) => {
     if (message.type === 'ready') {
         reconnectAttempts = 0;
@@ -76,26 +151,46 @@ const handleMessage = (message: NativeMessage) => {
         return;
     }
 
-    if (message.type !== 'request' || !requestHandler) return;
+    if (message.type === 'request') {
+        dispatchRequest(message.id, message.request);
+        return;
+    }
 
-    void requestHandler(message.request, response => {
-        try {
-            port?.postMessage({ type: 'response', id: message.id, response });
-        } catch (error) {
-            console.error('Native bridge response failed:', error);
-        }
-    }).catch(error => {
-        console.error('Native bridge request failed:', error);
-        try {
-            port?.postMessage({
-                type: 'response',
-                id: message.id,
-                response: { error: { number: 500, message: String(error) } }
-            });
-        } catch (sendError) {
-            console.error('Native bridge error response failed:', sendError);
-        }
-    });
+    if (message.type !== 'request_chunk') return;
+    if (
+        message.encoding !== 'base64-json' ||
+        !Number.isInteger(message.chunkIndex) ||
+        !Number.isInteger(message.chunkCount) ||
+        message.chunkCount <= 0 ||
+        message.chunkCount > MAX_NATIVE_CHUNKS ||
+        message.chunkIndex < 0 ||
+        message.chunkIndex >= message.chunkCount ||
+        typeof message.chunk !== 'string'
+    ) {
+        console.error('Native bridge request chunk is invalid');
+        return;
+    }
+
+    const transfer = requestChunks.get(message.id) ?? { count: message.chunkCount, chunks: new Map() };
+    if (transfer.count !== message.chunkCount) {
+        requestChunks.delete(message.id);
+        console.error('Native bridge request chunk count changed');
+        return;
+    }
+    transfer.chunks.set(message.chunkIndex, message.chunk);
+    requestChunks.set(message.id, transfer);
+    if (transfer.chunks.size !== transfer.count) return;
+
+    try {
+        const encoded = Array.from({ length: transfer.count }, (_, index) => transfer.chunks.get(index) ?? '').join('');
+        const request = decodeBase64Json<ExternalRequest>(encoded);
+        requestChunks.delete(message.id);
+        dispatchRequest(message.id, request);
+    } catch (error) {
+        requestChunks.delete(message.id);
+        console.error('Native bridge request reassembly failed:', error);
+        postNativeResponse(message.id, { error: { number: 400, message: String(error) } });
+    }
 };
 
 const disconnect = (disconnectedPort: chrome.runtime.Port) => {
@@ -118,9 +213,10 @@ function connect() {
         const manifest = chrome.runtime.getManifest();
         const hello: NativeHello = {
             type: 'hello',
-            protocol: 1,
+            protocol: NATIVE_PROTOCOL_VERSION,
             extensionId: chrome.runtime.id,
-            extensionVersion: manifest.version
+            extensionVersion: manifest.version,
+            capabilities: { chunkedMessages: 1 }
         };
         nextPort.postMessage(hello);
     } catch (error) {

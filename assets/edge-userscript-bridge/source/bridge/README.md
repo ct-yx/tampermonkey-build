@@ -1,6 +1,6 @@
-# Tampermonkey Editors 自动桥接
+# Tampermonkey Userscript Bridge
 
-这是对官方 `Tampermonkey Editors` 的本地开发版扩展。它保留原有的连接码/WebSocket流程，同时增加 Native Messaging 自动桥接：扩展启动后连接本地 host，host 再提供带随机令牌的回环 HTTP 接口和 MCP stdio 代理。
+这是一个面向 Tampermonkey userscript 的本地开发版扩展。它保留原有的连接码/WebSocket 流程，同时增加 Native Messaging 自动桥接：扩展启动后连接本地 host，host 再提供带随机令牌的回环 HTTP 接口和 MCP stdio 代理。
 
 ## 安装一次
 
@@ -32,6 +32,17 @@ python3 bridge/tm_bridge.py mcp-stdio
 ```
 
 `mcp-stdio` 是给 MCP 客户端注册的本地命令。它本身不启动第二个 Native Host，而是读取 host 的单实例状态文件并转发 JSON-RPC。可用工具为 `tampermonkey_list`、`tampermonkey_get`、`tampermonkey_patch`、`tampermonkey_put` 和 `tampermonkey_delete`。
+
+## 大文件更新协议
+
+Bridge protocol v2 为 Native Messaging 增加了自动分块传输。大于普通消息阈值的 userscript 会拆成多个 `request_chunk` / `response_chunk` 消息，扩展和 host 在收齐全部分块后才调用 Tampermonkey，因此约 1 MB 以上的脚本不需要先手动压缩。
+
+- 旧扩展只支持小消息；更新 host 后必须重新加载带有分块协议的扩展版本。
+- `patch` 保留 `lastModified` 乐观锁检查；冲突或传输失败时不会替换原脚本。
+- `patch` 成功后 host 会自动 `get` 回读，返回 `updated`、`verified`、新的 `lastModified` 和回读内容的 `sha256`。
+- HTTP body 会循环读取并检查截断；Native Messaging 或 HTTP 连接中断会转换为明确的错误信息。
+
+分块只解决 Native Messaging 的单消息大小限制，不会绕过 Tampermonkey 自身的权限或脚本内容校验。
 
 状态文件位于 macOS 的 `~/Library/Application Support/Tampermonkey Bridge/state.json`，包含随机令牌并设置为仅当前用户可读。HTTP 只绑定 `127.0.0.1`，脚本读写仍必须经过扩展与 Tampermonkey 的通信链路。
 

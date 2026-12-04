@@ -10,7 +10,7 @@
             />
         </div>
         <div class="col-xs-10 col-sm-11">
-            <h1 class="popup-title">Tampermonkey Editors</h1>
+            <h1 class="popup-title">Tampermonkey Userscript Bridge</h1>
             <p class="popup-subtitle">
                 Quickly open VS Code online or connect to your local editor.
             </p>

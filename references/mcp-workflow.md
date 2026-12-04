@@ -11,7 +11,7 @@
 | 可选 `js-reverse-mcp` | 加载脚本检索、源码保存、运行时断点、调用栈、单步、XHR/Fetch 和 WebSocket 分析 | 仅用户明确需要 JS 逆向时启用 |
 | Codex 内置浏览器 | DOM、快照、截图和可见布局观察 | 补充使用，不加载自有扩展 |
 | Greasy Fork MCP 或网页检索 | 公开脚本和资料发现 | 按需启用 |
-| 自有 Userscript Bridge 扩展 + 本地 host/CLI | 读取、备份、差异比较和授权写入已安装脚本 | 仅已安装同步需要 |
+| 自有 Tampermonkey Userscript Bridge 扩展 + 本地 host/CLI | 读取、备份、差异比较和授权写入已安装脚本 | 仅已安装同步需要 |
 
 官方 Tampermonkey MCP 和官方 Editors 不在上表中。它们不能因为已经安装或曾经连接过，就改变本技能的工具选择。
 
@@ -36,7 +36,7 @@ MCP 文件和配置若确有需要，放在 Codex 全局目录 `~/.codex/mcp/`�
 
 不能把“已注册 DevTools MCP”“已打开 F12”“bridge host 已启动”写成“脚本已经写入”或“真实页面已经验证”。
 
-## 自有 Userscript Bridge
+## 自有 Tampermonkey Userscript Bridge
 
 自有 bridge 由浏览器扩展、本地 Native Messaging host 和 CLI 组成。当前实现的典型入口如下，路径和参数以 bridge 项目自身的 `--help` 与实际安装结果为准：
 
@@ -98,7 +98,7 @@ userscript 默认开发与验证路径：
 → 从源码生成项目根目录发布 .user.js
 ```
 
-DevTools MCP、某个 Edge 页面控制扩展和自有 Userscript Bridge 都不是编辑 userscript 的前置条件。真实页面行为在 Edge + Tampermonkey 验证；具体交互可用当前可用的浏览器 UI 或自动化能力，DevTools 证据按问题需要采集。Codex 内置浏览器只补充 DOM、快照、截图和布局观察，不替代真实 userscript 运行。用户明确要求扩展迁移时，才进入独立迁移参考流程；此前在内置浏览器加载自有桥接扩展曾触发宿主崩溃，因此不把该加载方式作为 userscript 开发方案。
+DevTools MCP、某个 Edge 页面控制扩展和自有 Tampermonkey Userscript Bridge 都不是编辑 userscript 的前置条件。真实页面行为在 Edge + Tampermonkey 验证；具体交互可用当前可用的浏览器 UI 或自动化能力，DevTools 证据按问题需要采集。Codex 内置浏览器只补充 DOM、快照、截图和布局观察，不替代真实 userscript 运行。用户明确要求扩展迁移时，才进入独立迁移参考流程；此前在内置浏览器加载自有桥接扩展曾触发宿主崩溃，因此不把该加载方式作为 userscript 开发方案。
 
 DevTools MCP 和自有 bridge 不共享权限、页面 ID、Cookie、扩展状态或脚本状态：DevTools MCP 能观察页面，不代表能写 userscript；自有 bridge 能写脚本，也不代表页面已重新加载或行为已验证。
 

@@ -1,6 +1,6 @@
-# Tampermonkey Editors
+# Tampermonkey Userscript Bridge
 
-本分支在官方 Editors 基础上增加了可选的 Native Messaging 自动桥接。扩展安装并注册一次本地 host 后，后台会自动连接 Tampermonkey，不再要求日常输入连接码；原有 WebSocket/连接码流程仍保留为兼容后备。实现和安装说明见 [`bridge/README.md`](bridge/README.md)。
+Tampermonkey Userscript Bridge 为 Tampermonkey userscript 提供自动 Native Messaging 桥接。扩展安装并注册一次本地 host 后，后台会自动连接 Tampermonkey；原有 WebSocket/连接码流程仍保留为兼容后备。实现和安装说明见 [`bridge/README.md`](bridge/README.md)。
 
 ## Building
 
@@ -22,7 +22,7 @@ sed -i 's/"hohmicmmlneppdcbkhepamlgfdokipcd"/"kjmbknaomholdmpocgplbkgmjdnidinh"/
 
 Start Chrome, go to `chrome://extensions/`, enable Developer mode, and click on `Load unpacked` and select the `other/tampermonkey` folder.
 Search for "Tampermonkey" in the extensions list and copy the ID (e.g. `iomhjoeebbnlcpalefgjmleebfffgbmm`).
-Now search for `Tampermonkey Editors` and click at `Inspect views: service worker` to open the console and paste the following code after you've changed the ID (`iomh...`) to the one you've copied before:
+Now search for `Tampermonkey Userscript Bridge` and click at `Inspect views: service worker` to open the console and paste the following code after you've changed the ID (`iomh...`) to the one you've copied before:
 
 ```javascript
 chrome.storage.local.set({ 'config': { externalExtensionIds: [ 'iomhjoeebbnlcpalefgjmleebfffgbmm' ] } })
@@ -31,4 +31,4 @@ chrome.storage.local.set({ 'config': { externalExtensionIds: [ 'iomhjoeebbnlcpal
 });
 ```
 
-Now install a userscript in Tampermonkey and click at the `Tampermonkey Editors` icon in the toolbar to see the editor.
+Now install a userscript in Tampermonkey and click at the `Tampermonkey Userscript Bridge` icon in the toolbar to see the editor.

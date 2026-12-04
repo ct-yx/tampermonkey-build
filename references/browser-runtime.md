@@ -13,7 +13,7 @@
 - 通过截图、可见文本和交互结果确认闪烁、错位、抖动、空白或加载顺序；
 - 在隔离的浏览器上下文中观察临时测试的用户可见效果。
 
-userscript 的真实运行与行为验证以 Edge + Tampermonkey 为准。页面操作使用当前可用的浏览器 UI 或自动化能力；DevTools/CDP 只在需要深层页面证据时启用。自有 Userscript Bridge 只用于用户要求的已安装脚本同步。Codex 内置浏览器按需补充 DOM、快照、截图和布局观察。
+userscript 的真实运行与行为验证以 Edge + Tampermonkey 为准。页面操作使用当前可用的浏览器 UI 或自动化能力；DevTools/CDP 只在需要深层页面证据时启用。自有 Tampermonkey Userscript Bridge 只用于用户要求的已安装脚本同步。Codex 内置浏览器按需补充 DOM、快照、截图和布局观察。
 
 ## 1.1 自主测试契约
 
@@ -61,7 +61,7 @@ userscript 的真实运行与行为验证以 Edge + Tampermonkey 为准。页面
 
 ## 3. 与其他工具的职责边界
 
-| 工作 | Codex 内置浏览器 | Edge/Chrome DevTools MCP | 自有 Userscript Bridge |
+| 工作 | Codex 内置浏览器 | Edge/Chrome DevTools MCP | 自有 Tampermonkey Userscript Bridge |
 | --- | --- | --- | --- |
 | 打开页面和选择标签页 | 页面观察 | 按当前 Edge 浏览器 UI/可用自动化方式 | 不负责 |
 | 点击、输入、滚动、悬停 | 可见页面回归 | 按当前 Edge 浏览器 UI/可用自动化方式 | 不负责 |
@@ -107,7 +107,7 @@ userscript 的真实运行与行为验证以 Edge + Tampermonkey 为准。页面
 
 ### D. 可选地同步已安装脚本
 
-本地文件是源码事实来源。自有 Userscript Bridge 只在用户要求管理已安装脚本并明确授权后用于读取、备份、生成差异和写入；它不是内置浏览器回归的前置条件：
+本地文件是源码事实来源。自有 Tampermonkey Userscript Bridge 只在用户要求管理已安装脚本并明确授权后用于读取、备份、生成差异和写入；它不是内置浏览器回归的前置条件：
 
 1. 读取目标脚本和版本；
 2. 本地备份并完成 metadata、语法和回归检查；
